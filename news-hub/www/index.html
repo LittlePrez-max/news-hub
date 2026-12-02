@@ -1,0 +1,159 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Copperbelt News Hub</title>
+<script src="config.js"></script>
+<style>
+:root{box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px);--bg:#f6f4ef;--card:#fff;--ink:#1c1b1a;--mut:#6b6761;--acc:#b3261e;--line:#e2ded6}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#141413;--card:#201f1d;--ink:#f1eee8;--mut:#9d978d;--acc:#ff6b5e;--line:#33312e}}
+:root[data-theme="dark"]{--bg:#141413;--card:#201f1d;--ink:#f1eee8;--mut:#9d978d;--acc:#ff6b5e;--line:#33312e}
+html{scroll-padding-top:env(safe-area-inset-top,0px)}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 Georgia,'Times New Roman',serif}
+header{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:14px 18px;border-bottom:3px solid var(--acc);background:var(--card)}
+h1{margin:0;font:700 22px/1.1 system-ui,sans-serif;letter-spacing:-.3px}
+h1 span{color:var(--acc)}
+.badge{font:600 12px system-ui,sans-serif;padding:3px 9px;border-radius:99px;background:var(--acc);color:#fff;display:none}
+nav{display:flex;gap:4px;overflow-x:auto;padding:0 12px;background:var(--card);border-bottom:1px solid var(--line);position:sticky;top:env(safe-area-inset-top,0px);z-index:5}
+nav button{font:600 15px system-ui,sans-serif;background:none;border:0;border-bottom:3px solid transparent;color:var(--mut);padding:12px 14px;cursor:pointer;white-space:nowrap}
+nav button.on{color:var(--ink);border-color:var(--acc)}
+main{max-width:860px;margin:0 auto;padding:18px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:16px;margin-bottom:14px}
+.card h3{margin:0 0 4px;font:700 18px/1.3 system-ui,sans-serif}
+.meta{font:13px system-ui,sans-serif;color:var(--mut);margin-bottom:8px}
+.body{white-space:pre-wrap}
+.video{position:relative;aspect-ratio:16/9;margin:10px 0;border-radius:8px;overflow:hidden;background:#000}
+.video iframe{position:absolute;inset:0;width:100%;height:100%;border:0}
+a{color:var(--acc)}
+input,textarea,select{width:100%;font:15px system-ui,sans-serif;padding:10px;margin:0 0 8px;border:1px solid var(--line);border-radius:8px;background:var(--bg);color:var(--ink)}
+textarea{min-height:110px}
+.btn{font:600 14px system-ui,sans-serif;background:var(--acc);color:#fff;border:0;border-radius:8px;padding:9px 16px;cursor:pointer}
+.btn.ghost{background:none;color:var(--acc);border:1px solid var(--acc)}
+.btn.del{background:none;color:var(--mut);border:1px solid var(--line);float:right;padding:4px 10px}
+.admin{border-style:dashed;border-color:var(--acc);display:none}
+.empty,.note{color:var(--mut);font:14px system-ui,sans-serif;text-align:center;padding:24px 8px}
+.pill{font:600 11px system-ui,sans-serif;text-transform:uppercase;letter-spacing:.5px;color:var(--acc);margin-right:6px}
+.tag{display:inline-block;font:600 11px system-ui,sans-serif;background:var(--line);padding:2px 8px;border-radius:99px;margin-right:6px}
+</style>
+</head>
+<body>
+<header>
+  <h1>Copperbelt <span>News Hub</span></h1>
+  <div><span class="badge" id="badge">ADMIN</span> <button class="btn ghost" id="auth">Admin</button></div>
+</header>
+<nav id="nav">
+  <button data-t="live" class="on">Live</button>
+  <button data-t="library">Library</button>
+  <button data-t="articles">Articles</button>
+  <button data-t="search">Search</button>
+</nav>
+<main id="main"></main>
+
+<script>
+const API=(window.API_BASE||'').replace(/\/$/,'');let TOKEN=localStorage.getItem('tok')||'';
+const state={tab:'live',admin:false,ready:false,assets:true,data:{streams:[],documents:[],articles:[]},q:'',status:'loading'};
+const $=(s,r=document)=>r.querySelector(s);
+const el=(t,c,x)=>{const e=document.createElement(t);if(c)e.className=c;if(x!=null)e.textContent=x;return e};
+const fmt=ts=>ts?new Date(ts).toLocaleDateString(undefined,{day:'numeric',month:'short',year:'numeric'}):'';
+
+function ytId(u){try{const x=new URL(u);if(x.hostname.includes('youtu.be'))return x.pathname.slice(1);if(x.hostname.includes('youtube.com')){return x.searchParams.get('v')||(x.pathname.match(/\/(live|embed)\/([\w-]+)/)||[])[2]}}catch(e){}return null}
+const safeUrl=u=>/^https:\/\//.test(u||'')?u:null;
+
+
+function adminBox(title,fields,onSave){
+  const box=el('div','card admin');if(state.admin)box.style.display='block';
+  box.append(el('h3',null,'Admin: '+title));
+  const inputs={};
+  fields.forEach(f=>{const i=el(f.area?'textarea':'input');i.placeholder=f.ph;inputs[f.k]=i;box.append(i)});
+  const b=el('button','btn','Publish');
+  b.onclick=async()=>{const o={};for(const k in inputs)o[k]=inputs[k].value.trim();if(!o[fields[0].k])return;b.disabled=true;await onSave(o);for(const k in inputs)inputs[k].value='';b.disabled=false};
+  box.append(b);return box;
+}
+function delBtn(col,id){const b=el('button','btn del','Delete');b.onclick=()=>remove(col,id);return b}
+function emptyMsg(t){return el('div','empty',t)}
+
+function renderLive(m){
+  m.append(adminBox('add a livestream',[{k:'title',ph:'Title'},{k:'url',ph:'Stream link (YouTube or other https link)'},{k:'desc',ph:'Short description',area:1}],o=>add('streams',o)));
+  if(!state.data.streams.length)return m.append(emptyMsg('No streams yet. Check back soon.'));
+  state.data.streams.forEach(s=>{
+    const c=el('div','card');if(state.admin)c.append(delBtn('streams',s.id));
+    c.append(el('h3',null,s.title),el('div','meta',fmt(s.ts)));
+    const id=ytId(s.url);
+    if(id){const v=el('div','video');const f=document.createElement('iframe');f.src='https://www.youtube-nocookie.com/embed/'+encodeURIComponent(id);f.allow='autoplay; encrypted-media; picture-in-picture; fullscreen';f.allowFullscreen=true;v.append(f);c.append(v)}
+    if(s.desc)c.append(el('div','body',s.desc));
+    const u=safeUrl(s.url);if(u){const a=el('a',null,'Open stream in a new tab ↗');a.href=u;a.target='_blank';a.rel='noopener';const p=el('div','meta');p.append(a);c.append(p)}
+    m.append(c)});
+}
+function renderLibrary(m){
+  if(state.admin){
+    const box=adminBox('add a document',[{k:'title',ph:'Document title'},{k:'url',ph:'Link to document (https), or upload a file below'},{k:'desc',ph:'Description',area:1}],o=>add('documents',o));
+    if(state.assets){
+      const f=el('input');f.type='file';f.accept='.pdf,.csv,.txt,.md,.json,image/*';
+      const b=el('button','btn ghost','Upload file & publish');b.type='button';
+      b.onclick=async()=>{const file=f.files[0];const ti=box.querySelector('input').value.trim();if(!file||!ti)return alert('Enter a title and choose a file.');
+        try{b.disabled=true;const r=await upload(file);await add('documents',{title:ti,url:r.url,desc:box.querySelector('textarea').value.trim(),file:file.name});box.querySelectorAll('input:not([type=file]),textarea').forEach(i=>i.value='');f.value=''}catch(e){alert('Upload failed: '+(e.message||e.code))}b.disabled=false};
+      box.insertBefore(f,box.lastChild);box.append(b);
+    }
+    m.append(box);
+  }
+  if(!state.data.documents.length)return m.append(emptyMsg('The library is empty.'));
+  state.data.documents.forEach(d=>{
+    const c=el('div','card');if(state.admin)c.append(delBtn('documents',d.id));
+    c.append(el('h3',null,d.title),el('div','meta',fmt(d.ts)+(d.file?' · '+d.file:'')));
+    if(d.desc)c.append(el('div','body',d.desc));
+    const u=(d.url||'').startsWith('/uploads/')?API+d.url:safeUrl(d.url);
+    if(u){const a=el('a',null,'Open / download ↗');a.href=u;a.target='_blank';a.rel='noopener';const p=el('div','meta');p.style.marginTop='8px';p.append(a);c.append(p)}
+    m.append(c)});
+}
+function renderArticles(m){
+  m.append(adminBox('write an article',[{k:'title',ph:'Headline'},{k:'category',ph:'Category (e.g. Local, Business, Sport)'},{k:'body',ph:'Article text',area:1}],o=>add('articles',o)));
+  if(!state.data.articles.length)return m.append(emptyMsg('No articles published yet.'));
+  state.data.articles.forEach(a=>{
+    const c=el('div','card');if(state.admin)c.append(delBtn('articles',a.id));
+    c.append(el('h3',null,a.title));
+    const meta=el('div','meta');if(a.category)meta.append(el('span','tag',a.category));meta.append(document.createTextNode(fmt(a.ts)));c.append(meta,el('div','body',a.body||''));
+    m.append(c)});
+}
+function renderSearch(m){
+  const i=el('input');i.type='search';i.placeholder='Search articles, documents and streams…';i.value=state.q;
+  const out=el('div');
+  const run=()=>{out.textContent='';const q=state.q.toLowerCase().trim();if(!q)return out.append(emptyMsg('Type to search everything.'));
+    const hits=[];
+    [['articles','Article'],['documents','Document'],['streams','Live']].forEach(([k,l])=>state.data[k].forEach(x=>{if(((x.title||'')+' '+(x.body||'')+' '+(x.desc||'')+' '+(x.category||'')).toLowerCase().includes(q))hits.push({...x,_t:l,_k:k})}));
+    if(!hits.length)return out.append(emptyMsg('No results.'));
+    hits.forEach(h=>{const c=el('div','card');c.style.cursor='pointer';const t=el('h3');t.append(el('span','pill',h._t),document.createTextNode(h.title));
+      c.append(t,el('div','meta',fmt(h.ts)));const s=(h.body||h.desc||'');if(s)c.append(el('div','body',s.length>160?s.slice(0,160)+'…':s));
+      c.onclick=()=>go({articles:'articles',documents:'library',streams:'live'}[h._k]);out.append(c)})};
+  i.oninput=()=>{state.q=i.value;run()};m.append(i,out);run();
+}
+const views={live:renderLive,library:renderLibrary,articles:renderArticles,search:renderSearch};
+
+function render(){
+  const m=$('#main');m.textContent='';
+  document.querySelectorAll('nav button').forEach(b=>b.classList.toggle('on',b.dataset.t===state.tab));
+  $('#badge').style.display=state.admin?'inline-block':'none';
+  if(!state.ready){m.append(el('div','note',state.status==='error'?'Cannot reach the server. Check your internet connection.':'Loading…'));return}
+  views[state.tab](m);
+}
+function go(t){state.tab=t;history.replaceState(null,'','#'+t);render()}
+$('#nav').onclick=e=>{const t=e.target.dataset&&e.target.dataset.t;if(t)go(t)};
+{const h=location.hash.slice(1);if(views[h])state.tab=h}
+window.addEventListener('hashchange',()=>{const h=location.hash.slice(1);if(views[h]&&h!==state.tab){state.tab=h;render()}});
+
+async function api(path,o={}){const r=await fetch(API+path,{...o,headers:{...(o.headers||{}),...(TOKEN?{Authorization:'Bearer '+TOKEN}:{})}});const j=await r.json().catch(()=>({}));if(!r.ok)throw new Error(j.error||r.status);return j}
+const JH={'Content-Type':'application/json'};
+async function add(col,obj){try{await api('/api/'+col,{method:'POST',headers:JH,body:JSON.stringify(obj)});await load()}catch(e){alert('Could not save: '+e.message)}}
+async function remove(col,id){if(!confirm('Delete this item?'))return;try{await api('/api/'+col+'/'+id,{method:'DELETE'});await load()}catch(e){alert('Could not delete: '+e.message)}}
+async function upload(file){return api('/api/upload',{method:'POST',headers:{'X-Filename':encodeURIComponent(file.name),'Content-Type':file.type||'application/octet-stream'},body:file})}
+async function load(){try{for(const c of ['streams','documents','articles'])state.data[c]=await api('/api/'+c);state.ready=true;state.status='ok'}catch(e){if(!state.ready)state.status='error'}
+  const a=document.activeElement;if(a&&/INPUT|TEXTAREA/.test(a.tagName)&&state.tab!=='search'&&a.value)return;render()}
+function setAuth(){state.admin=!!TOKEN;$('#auth').textContent=TOKEN?'Log out':'Admin'}
+$('#auth').onclick=async()=>{if(TOKEN){TOKEN='';localStorage.removeItem('tok');setAuth();return render()}
+  const p=prompt('Admin password');if(!p)return;
+  try{TOKEN=(await api('/api/login',{method:'POST',headers:JH,body:JSON.stringify({password:p})})).token;localStorage.setItem('tok',TOKEN);setAuth();render()}catch(e){TOKEN='';alert(e.message)}}
+setAuth();render();load();setInterval(load,30000);
+</script>
+</body>
+</html>
